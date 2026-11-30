@@ -1,0 +1,226 @@
+name: Svipe Linux.
+
+# Svipe Desktop for Linux x64, built on GitHub's Ubuntu runners inside upstream's Rocky Linux 8
+# Docker image (Telegram/build/docker/centos_env), the way upstream's linux.yml and its release
+# script build Telegram: every library is static, so the binary runs on glibc 2.28 and newer. Started
+# by hand (or by svipe-tools), never on push — the upstream workflows in this fork stay disabled.
+#
+# Derived from upstream's linux.yml, with Svipe's own API keys from the repository secrets and a
+# Release build. The libraries image is kept in the cache as one compressed `docker save` (a buildx
+# layer cache of every stage is several times larger and would push the Windows caches out of the
+# repository's 10 GB). `only_cache` stops after the libraries, so a cold cache can be filled first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only_cache:
+        description: "Build the libraries only (fills the cache)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # pruning this workflow's older ccache entries
+
+jobs:
+
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    env:
+      IMAGE_TAG: tdesktop:centos_env
+
+    steps:
+      - name: Clone.
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # DEBUG= LTO= as upstream's CI: no debug info in the libraries, no LTO (an LTO image takes
+      # hours longer and is only what Telegram's own release machine uses).
+      - name: First set up.
+        run: |
+          sudo apt update
+          sudo apt install -y zstd
+          curl -sSL https://install.python-poetry.org | python3 -
+          echo "CCACHE_DIR=$RUNNER_TEMP/.svipe-ccache" >> $GITHUB_ENV
+          cd Telegram/build/docker/centos_env
+          poetry install
+          DOCKERFILE=$(DEBUG= LTO= poetry run gen_dockerfile)
+          echo "$DOCKERFILE" > Dockerfile
+          rm -rf __pycache__
+          echo "IMAGE_KEY=Linux-svipe-image-v1-$(sha256sum Dockerfile *.py poetry.lock | sha256sum | cut -c1-40)" >> $GITHUB_ENV
+
+      - name: Free up some disk space.
+        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6
+        with:
+          tool-cache: true
+
+      - name: Libraries cache.
+        id: image
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/image.tar.zst
+          key: ${{ env.IMAGE_KEY }}
+
+      - name: Load the libraries image.
+        if: steps.image.outputs.cache-hit == 'true'
+        run: |
+          zstd -dc "$RUNNER_TEMP/image.tar.zst" | docker load
+          rm "$RUNNER_TEMP/image.tar.zst"
+
+      - name: Set up Docker Buildx.
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Libraries.
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: Telegram/build/docker/centos_env
+          load: true
+          tags: ${{ env.IMAGE_TAG }}
+
+      # Saved here, not at the end of the job: a failed app compile must not throw the libraries away.
+      - name: Pack the libraries image.
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker save "$IMAGE_TAG" | zstd -T0 -6 -o "$RUNNER_TEMP/image.tar.zst"
+          ls -la "$RUNNER_TEMP/image.tar.zst"
+          df -h /
+
+      - name: Save Libraries cache.
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/image.tar.zst
+          key: ${{ env.IMAGE_KEY }}
+
+      - name: Drop the packed image.
+        if: steps.image.outputs.cache-hit != 'true'
+        run: rm -f "$RUNNER_TEMP/image.tar.zst"
+
+      - name: Restore ccache.
+        id: ccache
+        if: ${{ !inputs.only_cache }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-svipe-ccache-${{ github.run_id }}
+          restore-keys: Linux-svipe-ccache-
+
+      # A Release object of the app's heaviest sources takes a few GB under GCC: four compilers on a
+      # 16 GB runner, with a swap file behind them.
+      - name: Swap.
+        if: ${{ !inputs.only_cache }}
+        run: |
+          sudo swapoff -a || true
+          sudo fallocate -l 16G /mnt/svipe-swap
+          sudo chmod 600 /mnt/svipe-swap
+          sudo mkswap /mnt/svipe-swap
+          sudo swapon /mnt/svipe-swap
+          free -h
+
+      # The updater stays on (as on Windows): Svipe::BaseUrl() roots it at svipe.uz/dl/desktop/current6
+      # and Resources/update carries Svipe's Ed25519 keys, so nothing Linux-specific is passed here.
+      - name: Svipe Desktop build.
+        if: ${{ !inputs.only_cache }}
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          docker run --rm \
+          -u $(id -u) \
+          -v $PWD:/usr/src/tdesktop \
+          -v $CCACHE_DIR:/var/cache/ccache \
+          -e CONFIG=Release \
+          -e CMAKE_BUILD_PARALLEL_LEVEL=4 \
+          -e CCACHE_MAXSIZE=3G \
+          -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+          $IMAGE_TAG \
+          env -u CCACHE_DISABLE /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+          -D TDESKTOP_API_ID=$API_ID \
+          -D TDESKTOP_API_HASH=$API_HASH \
+          -D CMAKE_CONFIGURATION_TYPES=Release \
+          -D CMAKE_C_FLAGS="-fpch-preprocess" \
+          -D CMAKE_CXX_FLAGS="-fpch-preprocess" \
+          -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
+          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+
+      # Kept after a failed compile too, so the next attempt only recompiles what failed.
+      - name: Save ccache.
+        if: ${{ always() && !inputs.only_cache && steps.ccache.outcome == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: Linux-svipe-ccache-${{ github.run_id }}
+
+      - name: Prune older ccache entries.
+        if: ${{ always() && !inputs.only_cache && steps.ccache.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key Linux-svipe-ccache- --json key -q '.[].key' \
+            | grep -vx "Linux-svipe-ccache-$GITHUB_RUN_ID" \
+            | while read -r k; do gh cache delete "$k" -R "$GITHUB_REPOSITORY" || true; done
+
+      # The same pieces tdesktop's Telegram/build/build.sh ships for Linux: the app, Updater and
+      # TelegramHelpers/TelegramWidgetHelper, as a tar.xz (first installs) and as a v2 update package.
+      # Inside the package the app is named "Telegram": the Linux installer requires that exact
+      # top-level name and writes it over whatever the running executable is called (Svipe). The
+      # package is only packed here, not signed: the release key never leaves the Mac, where
+      # svipe-tools/release_linux.sh embeds its signature (Packer -unsigned ... -local-key) and publishes.
+      - name: Package.
+        if: ${{ !inputs.only_cache }}
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE"
+          OUT="$SRC/out/Release"
+          VERSION=$(grep '^AppVersion ' "$SRC/Telegram/build/version" | awk '{print $2}')
+          SVIPE_VERSION=$(head -1 "$SRC/Telegram/build/svipe_version")
+          ls -la "$OUT"
+          for f in Svipe Updater Packer TelegramHelpers/TelegramWidgetHelper; do
+            [ -f "$OUT/$f" ] || { echo "missing $OUT/$f"; exit 1; }
+          done
+          strings "$OUT/Svipe" | grep -qx "$SVIPE_VERSION" \
+            || { echo "the binary does not carry Svipe version $SVIPE_VERSION"; exit 1; }
+
+          # The helper is stripped by its own build step and pinned by hash: it is not touched here.
+          strip -s "$OUT/Svipe" "$OUT/Updater"
+          GLIBC=$(objdump -T "$OUT/Svipe" "$OUT/Updater" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "needs $GLIBC"
+
+          ART="$SRC/artifact"
+          PKG="$RUNNER_TEMP/pkg"
+          mkdir -p "$ART" "$PKG/TelegramHelpers"
+          install -m 755 "$OUT/Svipe" "$PKG/Telegram"
+          install -m 755 "$OUT/Updater" "$PKG/Updater"
+          install -m 755 "$OUT/TelegramHelpers/TelegramWidgetHelper" "$PKG/TelegramHelpers/TelegramWidgetHelper"
+          # Packer runs in the image it was built in, against the libraries it was linked with.
+          docker run --rm -u $(id -u) -v "$SRC:/usr/src/tdesktop" -v "$PKG:/pkg" -w /pkg $IMAGE_TAG \
+            /usr/src/tdesktop/out/Release/Packer -version "$VERSION" -path Telegram -path Updater \
+            -path TelegramHelpers/TelegramWidgetHelper -channel stable \
+            -keys-loc /usr/src/tdesktop/Telegram/Resources/update -emit-signing-input signing-input.bin
+          UPDATE="td-update-linux-x64-$VERSION"
+          [ -f "$PKG/$UPDATE.unsigned" ] || { echo "Packer did not write $UPDATE.unsigned"; exit 1; }
+          cp "$PKG/$UPDATE.unsigned" "$PKG/signing-input.bin" "$ART/"
+
+          APP="$RUNNER_TEMP/tar/Svipe"
+          mkdir -p "$APP/TelegramHelpers"
+          install -m 755 "$OUT/Svipe" "$OUT/Updater" "$APP/"
+          install -m 755 "$OUT/TelegramHelpers/TelegramWidgetHelper" "$APP/TelegramHelpers/"
+          tar -C "$RUNNER_TEMP/tar" --owner=0 --group=0 --numeric-owner -cJf "$ART/svipe-desktop-linux.tar.xz" Svipe
+
+          printf '%s\n%s\n%s\n' "$VERSION" "$SVIPE_VERSION" "$GLIBC" > "$ART/version.txt"
+          ls -la "$ART"
+
+      - uses: actions/upload-artifact@v7
+        name: Upload the build.
+        if: ${{ !inputs.only_cache }}
+        with:
+          name: svipe-desktop-linux
+          path: artifact/
+          retention-days: 7

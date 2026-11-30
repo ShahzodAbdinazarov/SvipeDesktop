@@ -3304,8 +3304,8 @@ if (NOT DESKTOP_APP_DISABLE_AUTOUPDATE AND NOT build_macstore AND NOT build_wins
         )
     endif()
 
-    # Svipe: our releases pack their own updates, see svipe-tools/release_mac.sh and release_win.sh.
-    if (DESKTOP_APP_SPECIAL_TARGET OR APPLE OR WIN32)
+    # Svipe: our releases pack their own updates, see svipe-tools/release_{mac,win,linux}.sh.
+    if (DESKTOP_APP_SPECIAL_TARGET OR APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(Packer)
         init_target(Packer)
 
