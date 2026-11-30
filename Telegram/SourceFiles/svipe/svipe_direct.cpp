@@ -617,6 +617,7 @@ void Download(
 		| (entities.v.isEmpty() ? Flag() : Flag::f_entities)
 		| (fwd ? Flag::f_fwd_from : Flag())
 		| (file ? Flag::f_media : Flag())
+		| (history->peer->isSelf() ? Flag::f_saved_peer_id : Flag())
 		| ((from == history->peer->id && history->peer->isBroadcast())
 			? Flag::f_post
 			: Flag())
@@ -663,7 +664,9 @@ void Download(
 		MTPint(), // from_boosts_applied
 		MTPstring(), // from_rank
 		peerToMTP(history->peer->id),
-		MTPPeer(), // saved_peer_id
+		(history->peer->isSelf()
+			? peerToMTP(history->peer->id)
+			: MTPPeer()), // saved_peer_id: my own notes in Saved Messages
 		fwdHeader,
 		MTPlong(), // via_bot_id
 		MTPlong(), // via_business_bot_id
@@ -1491,8 +1494,8 @@ void OnChatOpened(not_null<History*> history) {
 
 bool CanSendTo(not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
+		// Saved Messages too: the server keeps one row, from = to = me.
 		return !user->isBot()
-			&& !user->isSelf()
 			&& !user->isServiceUser()
 			&& !user->isInaccessible();
 	} else if (const auto chat = peer->asChat()) {
