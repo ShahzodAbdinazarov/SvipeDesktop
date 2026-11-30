@@ -76,6 +76,7 @@ public:
 	void setupSetupEmailLock();
 	void clearSetupEmailLock();
 
+	void showLogoutOptions();
 	void showLogoutConfirmation();
 	void showPasscodeClearFailed(Fn<bool()> retry);
 
@@ -102,6 +103,7 @@ public:
 	void hideSettingsAndLayer(anim::type animated = anim::type::normal);
 	bool closeLayerByBackButton();
 	[[nodiscard]] bool isLayerShown() const;
+	[[nodiscard]] rpl::producer<bool> layerShownValue() const;
 	[[nodiscard]] rpl::producer<bool> boxShownValue() const;
 
 	template <

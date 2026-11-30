@@ -63,6 +63,7 @@ struct Details {
 	const style::EmojiPan *effectsPan = nullptr;
 	bool effectAllowed = false;
 	bool svipeDirect = false; // Svipe: offer "Send via Svipe"
+	bool replyToForward = false;
 };
 
 } // namespace SendMenu
