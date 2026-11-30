@@ -774,7 +774,7 @@ FillMenuResult FillSendMenu(
 		menu->addAction(
 			Svipe::Direct::SendLabel(),
 			[=] { action({ .type = ActionType::SvipeDirect }, details); },
-			&st::menuIconForward);
+			&st::menuIconSend);
 	}
 	if (sending && details.replyToForward) {
 		menu->addAction(
