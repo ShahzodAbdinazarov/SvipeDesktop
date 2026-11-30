@@ -1,3 +1,7 @@
+7.4.7 (30.11.26)
+
+- Svipe Desktop 1.0.29: based on Telegram Desktop 7.4.7. The "Send via Svipe" menu item now has the same paper-plane icon as on Android.
+
 7.4.6 (27.11.26)
 
 - Svipe Desktop 1.0.28: "Send via Svipe" also works in a chat opened in its own window.
