@@ -148,7 +148,8 @@ jobs:
           -D CMAKE_C_FLAGS="-fpch-preprocess" \
           -D CMAKE_CXX_FLAGS="-fpch-preprocess" \
           -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF \
-          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+          -D SVIPE_LINUX_PORTABLE=ON
 
       # Kept after a failed compile too, so the next attempt only recompiles what failed.
       - name: Save ccache.
