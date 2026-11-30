@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/send_files_box.h"
 
+#include "data/data_session.h"
+#include "svipe/svipe_direct.h"
+
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
@@ -847,6 +850,10 @@ Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
 		result.price = canChangePrice()
 			? _price.current()
 			: std::optional<uint64>();
+		// Svipe: every file in the box, as documents, through Svipe's server only.
+		result.svipeDirect = (_sendType == Api::SendType::Normal)
+			&& Svipe::Direct::CanSendTo(_toPeer)
+			&& !_list.files.empty();
 		return result;
 	});
 }
@@ -863,6 +870,7 @@ auto SendFilesBox::prepareSendMenuCallback()
 		case Type::SpoilerOn: toggleSpoilers(true); break;
 		case Type::SpoilerOff: toggleSpoilers(false); break;
 		case Type::ChangePrice: changePrice(); break;
+		case Type::SvipeDirect: sendViaSvipe(); break;
 		default:
 			SendMenu::DefaultCallback(
 				_show,
@@ -2990,6 +2998,49 @@ void SendFilesBox::stash() {
 		.caption = _caption->getTextWithTags(),
 		.replyTo = _replyTo,
 	});
+	closeBox();
+}
+
+void SendFilesBox::sendViaSvipe() {
+	if (_preparing) {
+		_whenReadySend = [=] {
+			sendViaSvipe();
+		};
+		return;
+	}
+	const auto session = &_show->session();
+	const auto history = session->data().history(_toPeer);
+	const auto captionWithTags = fieldText();
+	if (!validateLength(captionWithTags.text)) {
+		return;
+	}
+	auto caption = TextWithEntities{
+		captionWithTags.text,
+		TextUtilities::ConvertTextTagsToEntities(captionWithTags.tags),
+	};
+	TextUtilities::Trim(caption);
+	auto files = std::vector<Svipe::Direct::LocalFile>();
+	for (const auto &file : _list.files) {
+		files.push_back({
+			.path = file.path,
+			.name = file.displayName.isEmpty()
+				? QFileInfo(file.path).fileName()
+				: file.displayName,
+			.mime = file.information
+				? file.information->filemime
+				: QString(),
+			.content = file.path.isEmpty() ? file.content : QByteArray(),
+		});
+	}
+	const auto replyItem = _replyTo.messageId
+		? session->data().message(_replyTo.messageId)
+		: nullptr;
+	Svipe::Direct::SendFiles(
+		history,
+		std::move(files),
+		std::move(caption),
+		replyItem);
+	_confirmed = true;
 	closeBox();
 }
 

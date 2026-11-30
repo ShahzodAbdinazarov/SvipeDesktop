@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_document.h"
 
+#include "svipe/svipe_direct.h"
+
 #include "base/base_file_utilities.h"
 #include "base/options.h"
 #include "boxes/abstract_box.h" // Ui::hideLayer().
@@ -1231,6 +1233,9 @@ void DocumentData::save(
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
 	Test::NotifyDocumentSave(this, toFile, autoLoading);
+	if (Svipe::Direct::HandleSave(this, toFile)) {
+		return; // Svipe: a file sent via Svipe lives on Svipe's server, never Telegram's
+	}
 	if (const auto media = activeMediaView(); media && media->loaded(true)) {
 		const auto &l = location(true);
 		if (!toFile.isEmpty()) {
@@ -1787,7 +1792,8 @@ bool DocumentData::isNull() const {
 		&& !hasWebLocation()
 		&& _url.isEmpty()
 		&& !uploading()
-		&& _location.isEmpty();
+		&& _location.isEmpty()
+		&& !Svipe::Direct::IsFile(this); // Svipe: downloadable from Svipe
 }
 
 MTPInputDocument DocumentData::mtpInput() const {

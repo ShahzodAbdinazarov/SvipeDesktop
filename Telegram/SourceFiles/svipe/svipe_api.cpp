@@ -5,6 +5,8 @@ Svipe Desktop — Svipe additions to Telegram Desktop.
 
 #include "svipe/svipe_config.h"
 
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -106,6 +108,112 @@ void GetBytes(const QString &url, Fn<void(QByteArray bytes, int code)> done) {
 			done(std::move(bytes), code);
 		}
 	});
+}
+
+QPointer<QNetworkReply> PutFile(
+		const QString &url,
+		const QString &path,
+		int64 size,
+		Fn<void(int64 sent)> progress,
+		Fn<void(int code)> done) {
+	const auto file = new QFile(path);
+	if (!file->open(QIODevice::ReadOnly) || file->size() != size) {
+		delete file;
+		if (done) {
+			done(0);
+		}
+		return nullptr;
+	}
+	auto request = QNetworkRequest(QUrl(url.startsWith('/') ? (BaseUrl() + url) : url));
+	request.setHeader(
+		QNetworkRequest::ContentTypeHeader,
+		u"application/octet-stream"_q);
+	request.setHeader(QNetworkRequest::ContentLengthHeader, size);
+	// An inactivity limit, not a total one: a 2 GB upload may take an hour on a slow line.
+	request.setTransferTimeout(4 * kTimeoutMs);
+	const auto reply = Manager().put(request, file);
+	file->setParent(reply);
+	if (progress) {
+		QObject::connect(reply, &QNetworkReply::uploadProgress, [=](
+				qint64 sent,
+				qint64) {
+			progress(sent);
+		});
+	}
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		const auto code = (reply->error() == QNetworkReply::OperationCanceledError)
+			? 0
+			: reply->attribute(
+				QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		reply->deleteLater();
+		if (done) {
+			done(code);
+		}
+	});
+	return reply;
+}
+
+QPointer<QNetworkReply> GetToFile(
+		const QString &url,
+		const QString &path,
+		Fn<void(int64 received)> progress,
+		Fn<void(int code, QString sha256, int64 written)> done) {
+	const auto file = std::make_shared<QFile>(path);
+	if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		if (done) {
+			done(0, QString(), 0);
+		}
+		return nullptr;
+	}
+	auto request = QNetworkRequest(QUrl(url.startsWith('/') ? (BaseUrl() + url) : url));
+	request.setTransferTimeout(4 * kTimeoutMs);
+	const auto reply = Manager().get(request);
+	const auto hash = std::make_shared<QCryptographicHash>(
+		QCryptographicHash::Sha256);
+	const auto written = std::make_shared<int64>(0);
+	const auto failed = std::make_shared<bool>(false);
+	const auto drain = [=] {
+		const auto bytes = reply->readAll();
+		if (bytes.isEmpty() || *failed) {
+			return;
+		}
+		if (file->write(bytes) != bytes.size()) {
+			*failed = true;
+			reply->abort();
+			return;
+		}
+		hash->addData(bytes);
+		*written += bytes.size();
+	};
+	QObject::connect(reply, &QNetworkReply::readyRead, [=] {
+		const auto code = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (code != 200) {
+			return; // an error page, not the file
+		}
+		drain();
+		if (progress) {
+			progress(*written);
+		}
+	});
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		auto code = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (code == 200 && reply->error() == QNetworkReply::NoError) {
+			drain();
+		}
+		if (*failed
+			|| !file->flush()
+			|| reply->error() != QNetworkReply::NoError) {
+			code = 0;
+		}
+		file->close();
+		reply->deleteLater();
+		if (done) {
+			done(code, QString::fromLatin1(hash->result().toHex()), *written);
+		}
+	});
+	return reply;
 }
 
 void PostBytes(

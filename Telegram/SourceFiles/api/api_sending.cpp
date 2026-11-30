@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_sending.h"
 
+#include "svipe/svipe_direct.h"
+
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "base/random.h"
@@ -693,6 +695,15 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
+	// Svipe: an APK already on Telegram's servers is sent via Svipe, never re-sent there.
+	if (Svipe::Direct::DivertApkDocument(
+			message.action.history,
+			document,
+			message.textWithTags,
+			message.action.options.scheduled
+				|| message.action.options.shortcutId)) {
+		return;
+	}
 	const auto inputMedia = [=] {
 		return MTP_inputMediaDocument(
 			MTP_flags(message.action.options.mediaSpoiler
@@ -1360,6 +1371,11 @@ void SendConfirmedFile(
 	}
 	if (FlushPreparedMusicBatch(session, file)
 		|| TargetsDiscardedTopic(session, file)) {
+		return;
+	}
+	// Svipe: the last stop before Telegram's uploader for every prepared file — an APK goes via
+	// Svipe or nowhere ("APK files only via Svipe").
+	if (Svipe::Direct::InterceptUpload(session, file)) {
 		return;
 	}
 

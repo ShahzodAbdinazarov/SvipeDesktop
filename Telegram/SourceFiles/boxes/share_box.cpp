@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/share_box.h"
 
+#include "svipe/svipe_direct.h"
+
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
@@ -1977,7 +1979,32 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 		}
 		state->failed = false;
 
-		const auto items = history->owner().idsToItems(msgIds);
+		auto items = history->owner().idsToItems(msgIds);
+		// Svipe: APK messages go via Svipe to each person (or are refused), never via Telegram.
+		if (Svipe::Direct::ApkOnly(&history->session())
+			&& ranges::any_of(items, [](not_null<HistoryItem*> item) {
+				return Svipe::Direct::IsApkItem(item);
+			})) {
+			for (const auto &thread : result) {
+				for (const auto &item : items) {
+					if (Svipe::Direct::IsApkItem(item)) {
+						Svipe::Direct::DivertApkForward(
+							thread->owningHistory(),
+							item,
+							forwardOptions != Data::ForwardOptions::PreserveInfo,
+							forwardOptions
+								== Data::ForwardOptions::NoNamesAndCaptions);
+					}
+				}
+			}
+			items.erase(ranges::remove_if(items, [](not_null<HistoryItem*> item) {
+				return Svipe::Direct::IsApkItem(item);
+			}), end(items));
+			if (items.empty()) {
+				show->hideLayer();
+				return;
+			}
+		}
 		const auto existingIds = history->owner().itemsToIds(items);
 		if (existingIds.empty() || result.empty()) {
 			return;

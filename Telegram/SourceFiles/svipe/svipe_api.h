@@ -8,7 +8,10 @@ the main thread exactly once: the parsed object (empty when the body was not JSO
 #pragma once
 
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include <QtCore/QString>
+
+class QNetworkReply;
 
 namespace Svipe::Api {
 
@@ -40,6 +43,24 @@ void PutBytes(
 	const QString &contentType,
 	Fn<void(int code)> done);
 void GetBytes(const QString &url, Fn<void(QByteArray bytes, int code)> done);
+
+// A file streamed from disk to a presigned storage URL (PUT), never held in memory whole. The reply
+// can be aborted; `done` still runs once (code 0 when aborted or unreachable).
+QPointer<QNetworkReply> PutFile(
+	const QString &url,
+	const QString &path,
+	int64 size,
+	Fn<void(int64 sent)> progress,
+	Fn<void(int code)> done);
+
+// A presigned GET streamed to `path` (truncated first), hashed with SHA-256 on the way. `done` gets
+// the HTTP code (0 when the request or a disk write failed), the lowercase hex digest and the bytes
+// written.
+QPointer<QNetworkReply> GetToFile(
+	const QString &url,
+	const QString &path,
+	Fn<void(int64 received)> progress,
+	Fn<void(int code, QString sha256, int64 written)> done);
 
 // Raw bytes to a Svipe endpoint, with the token: a voice note to /v1/stt. JSON answer, as Post.
 void PostBytes(

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_session_controller.h"
 
+#include "svipe/svipe_direct.h"
+
 #include "api/api_cloud_password.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -3394,6 +3396,24 @@ void SessionController::showMessage(
 
 void SessionController::cancelUploadLayer(not_null<HistoryItem*> item) {
 	const auto itemId = item->fullId();
+	// Svipe: a Svipe file's ring is our own transfer, not Telegram's uploader.
+	if (Svipe::Direct::CancelDownload(item)) {
+		return;
+	} else if (Svipe::Direct::IsDirect(item)) {
+		show(Ui::MakeConfirmBox({
+			.text = tr::lng_selected_cancel_sure_this(),
+			.confirmed = [=](Fn<void()> close) {
+				if (const auto item = session().data().message(itemId)) {
+					Svipe::Direct::OnDelete(item);
+					session().data().destroyMessageWithCacheCleanup(item);
+				}
+				close();
+			},
+			.confirmText = tr::lng_box_yes(),
+			.cancelText = tr::lng_box_no(),
+		}));
+		return;
+	}
 	session().uploader().pause(itemId);
 	const auto stopUpload = [=](Fn<void()> close) {
 		auto &data = session().data();

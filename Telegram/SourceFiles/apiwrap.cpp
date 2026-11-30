@@ -3978,6 +3978,13 @@ FullMsgId ApiWrap::forwardMessages(
 				item,
 				draft.options != Data::ForwardOptions::PreserveInfo);
 			i = draft.items.erase(i);
+		} else if (Svipe::Direct::DivertApkForward(
+				action.history,
+				item,
+				draft.options != Data::ForwardOptions::PreserveInfo,
+				draft.options == Data::ForwardOptions::NoNamesAndCaptions)) {
+			// Svipe: an APK goes via Svipe (or nowhere), never through Telegram.
+			i = draft.items.erase(i);
 		} else {
 			++i;
 		}
@@ -4420,6 +4427,17 @@ void ApiWrap::sendFiles(
 				return;
 			}
 		}
+	}
+	// Svipe: APK files never go to Telegram ("APK files only via Svipe").
+	Svipe::Direct::DivertApkFiles(
+		action.history,
+		list.files,
+		action.replyTo.messageId,
+		action.options.scheduled || action.options.shortcutId);
+	if (list.files.empty()) {
+		return;
+	} else if (album && list.files.size() < 2) {
+		album = nullptr;
 	}
 	if (album
 		&& ranges::any_of(list.files, &Ui::PreparedFile::ttlSeconds)) {

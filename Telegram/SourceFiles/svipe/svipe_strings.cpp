@@ -581,9 +581,49 @@ Translations Lookup(Str key) {
 		"Bu xabar faqat Svipe orqali yuborilgan — Telegram uni ko'rmagan.",
 		"Отправлено только через Svipe — Telegram это сообщение не видел." };
 	case Str::DirectForwardOnlyPrivate: return {
-		"Messages sent via Svipe can only be forwarded to private chats for now.",
-		"Svipe orqali kelgan xabarlarni hozircha faqat shaxsiy chatlarga uzatish mumkin.",
-		"Сообщения через Svipe пока можно пересылать только в личные чаты." };
+		"Messages sent via Svipe can't be forwarded to bots or Saved Messages.",
+		"Svipe orqali kelgan xabarlarni botlarga yoki Saqlangan xabarlarga uzatib bo'lmaydi.",
+		"Сообщения через Svipe нельзя пересылать ботам или в Избранное." };
+	case Str::DirectFileTooBig: return {
+		"This file is too big to send via Svipe (up to 2 GB).",
+		"Bu fayl Svipe orqali yuborish uchun juda katta (2 GB gacha).",
+		"Файл слишком большой для отправки через Svipe (до 2 ГБ)." };
+	case Str::DirectFileQuota: return {
+		"You have reached today's Svipe upload limit. The file will be sent later.",
+		"Siz bugungi Svipe yuklash chegarasiga yetdingiz. Fayl keyinroq yuboriladi.",
+		"Вы достигли дневного лимита загрузки Svipe. Файл будет отправлен позже." };
+	case Str::DirectFileMissing: return {
+		"The file was not found on this computer, so it was not sent.",
+		"Fayl bu kompyuterda topilmadi, shuning uchun yuborilmadi.",
+		"Файл не найден на этом компьютере, поэтому не отправлен." };
+	case Str::DirectFileCorrupt: return {
+		"The file arrived damaged. Please try downloading it again.",
+		"Fayl buzilgan holda keldi. Iltimos, uni qayta yuklab oling.",
+		"Файл пришёл повреждённым. Пожалуйста, скачайте его ещё раз." };
+	case Str::DirectFileDownloadFirst: return {
+		"Downloading the file — please forward it once it is downloaded.",
+		"Fayl yuklab olinmoqda — yuklab olingach, uni qayta uzating.",
+		"Файл скачивается — перешлите его, когда загрузка завершится." };
+	case Str::DirectSettingsTitle: return {
+		"Svipe messages",
+		"Svipe xabarlari",
+		"Сообщения Svipe" };
+	case Str::DirectApkOnly: return {
+		"APK files only via Svipe",
+		"APK fayllar faqat Svipe orqali",
+		"APK-файлы только через Svipe" };
+	case Str::DirectApkOnlyAbout: return {
+		"Telegram may block accounts that send APK files. When this is on, APK files never go through Telegram: they are sent via Svipe, and where Svipe cannot deliver them (bots, Saved Messages) sending is blocked.",
+		"Telegram APK fayl yuborgan akkauntlarni bloklashi mumkin. Bu yoqilganda APK fayllar hech qachon Telegram orqali ketmaydi: ular Svipe orqali yuboriladi, Svipe yetkaza olmaydigan joylarda (botlar, Saqlangan xabarlar) esa yuborilmaydi.",
+		"Telegram может заблокировать аккаунт за отправку APK-файлов. Когда это включено, APK-файлы никогда не идут через Telegram: они отправляются через Svipe, а туда, куда Svipe не доставляет (боты, Избранное), отправка запрещена." };
+	case Str::DirectApkBlocked: return {
+		"APK files can only be sent via Svipe, and Svipe cannot deliver here (bots, Saved Messages, scheduled or edited messages). You can turn this off in Settings > Privacy and Security.",
+		"APK fayllarni faqat Svipe orqali yuborish mumkin, Svipe esa bu yerga yetkaza olmaydi (botlar, Saqlangan xabarlar, rejalashtirilgan yoki tahrirlangan xabarlar). Buni Sozlamalar > Maxfiylik va xavfsizlik bo'limida o'chirishingiz mumkin.",
+		"APK-файлы можно отправлять только через Svipe, а Svipe не может доставить их сюда (боты, Избранное, отложенные или изменённые сообщения). Это можно отключить в Настройках > Конфиденциальность." };
+	case Str::DirectApkPreparing: return {
+		"Downloading the APK — it will be sent via Svipe.",
+		"APK yuklab olinmoqda — u Svipe orqali yuboriladi.",
+		"APK скачивается — он будет отправлен через Svipe." };
 	case Str::ShowInChat: return {
 		"Show in chat",
 		"Chatda ko'rsatish",

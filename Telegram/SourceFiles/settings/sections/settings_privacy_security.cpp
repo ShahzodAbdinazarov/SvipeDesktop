@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "svipe/svipe_message_sync.h"
 #include "svipe/svipe_avatar_sync.h"
 #include "svipe/svipe_number_sync.h"
+#include "svipe/svipe_direct.h"
 
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -1151,6 +1152,7 @@ void BuildPrivacySecuritySectionContent(SectionBuilder &builder) {
 	Svipe::MessageSync::BuildSettings(builder);
 	Svipe::AvatarSync::BuildSettings(builder);
 	Svipe::NumberSync::BuildSettings(builder);
+	Svipe::Direct::BuildSettings(builder);
 	BuildConfirmationExtensions(builder);
 	BuildTopPeersSection(builder);
 	BuildSelfDestructionSection(builder, trigger());
